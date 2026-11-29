@@ -232,6 +232,18 @@ module Shipit
       assert_empty @pipeline.remove_invalid_merge_requests([@pending], Pipeline::MERGE_MODE_TRAIN)
     end
 
+    test "#remove_invalid_merge_requests tells the author that Shipit started a missing ticket check" do
+      ticket_config(%w(lint unit))
+      ticket_status(@pending, 'lint', 'pending')
+      TicketRun.stubs(:request).returns(true)
+      Shipit.github.api.expects(:add_comment).with(
+        @stack.repository.full_name, @pending.number,
+        regexp_matches(/Shipit started `unit`, which had no run.*stays in the merge queue.*do not need to comment/m),
+      ).once
+
+      assert_empty @pipeline.remove_invalid_merge_requests([@pending], Pipeline::MERGE_MODE_TRAIN)
+    end
+
     test "#remove_invalid_merge_requests starts no ticket checks while every check runs" do
       ticket_config(%w(lint))
       ticket_status(@pending, 'lint', 'pending')
