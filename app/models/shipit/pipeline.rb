@@ -311,8 +311,7 @@ module Shipit
                                   "this pull request from the merge queue. Comment `/shipit` to run them one " \
                                   "more time, or fix them and push.")
       elsif merge_request.ticket_wait_started?
-        merge_request.set_comment("This pull request waits for its ticket. These checks are not green on the " \
-                                  "last commit: #{names}. Shipit starts the CI of the pull request when they pass.")
+        merge_request.set_comment(ticket_wait_message(names, missing))
       elsif merge_request.ticket_timed_out?
         merge_request.end_ticket_wait
         merge_request.reject!('ticket_missing')
@@ -321,6 +320,16 @@ module Shipit
                                   "request from the merge queue. Comment `/shipit` again when the checks are green.")
       end
       false
+    end
+
+    # Tells the author that there is nothing to do: a pull request that is closed and opened again loses its place.
+    def ticket_wait_message(names, missing)
+      msg = "This pull request waits for its ticket. These checks are not green on the last commit: #{names}."
+      if missing.any?
+        msg += " Shipit started #{missing.map { |check| "`#{check}`" }.join(', ')}, which had no run on this commit."
+      end
+      "#{msg} The pull request stays in the merge queue, and Shipit starts its CI when the checks pass. " \
+        "You do not need to comment `/shipit` again."
     end
 
     # For a build that started before the ticket was green. True when the ticket passed. A failed
