@@ -336,8 +336,8 @@ module Shipit
       assert_equal 'ticket_missing', @pending.rejection_reason
     end
 
-    test "#remove_invalid_merge_requests asks for a ticket in single mode, without a train config" do
-      ticket_config(%w(lint))
+    test "#remove_invalid_merge_requests asks for a ticket in single mode, with `merge.train: false`" do
+      ticket_config(%w(lint), train: false)
       ticket_status(@pending, 'lint', 'failure')
       Shipit.github.api.stubs(:add_comment)
 
@@ -698,9 +698,11 @@ module Shipit
       merge_request.update_columns(merge_status: 'pending', mode: Pipeline::MERGE_MODE_TRAIN)
     end
 
-    def ticket_config(checks)
+    def ticket_config(checks, train: nil)
       ticket = checks.map { |check| [check, "start #{check}"] }.to_h
-      @stack.update!(cached_deploy_spec: DeploySpec.new('ci' => { 'ticket' => ticket }))
+      config = { 'ci' => { 'ticket' => ticket } }
+      config['merge'] = { 'train' => train } unless train.nil?
+      @stack.update!(cached_deploy_spec: DeploySpec.new(config))
       [@pending, @unknown].each { |merge_request| merge_request.stack.reload }
     end
 
