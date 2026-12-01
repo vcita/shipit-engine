@@ -160,8 +160,8 @@ module Shipit
       stack_name = stack.repository.full_name
       if predictive_build_id.present?
         predictive_build = Shipit::PredictiveBuild.find(predictive_build_id)
-        pipeline = predictive_build.pipeline.id.to_s if predictive_build.present
-        stack_name = predictive_build.pipeline.name if predictive_build.present
+        pipeline = predictive_build.pipeline.id.to_s if predictive_build.present?
+        stack_name = predictive_build.pipeline.name if predictive_build.present?
       elsif predictive_branch_id.present?
         predictive_branch = Shipit::PredictiveBranch.find(predictive_branch_id)
         pipeline = predictive_branch.predictive_build.pipeline.id.to_s if predictive_branch.present?
