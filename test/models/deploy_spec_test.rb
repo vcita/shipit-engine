@@ -1154,9 +1154,22 @@ module Shipit
       assert_equal stack.cached_deploy_spec_before_type_cast, DeploySpec.dump(stack.cached_deploy_spec)
     end
 
-    test "train? is false without a `merge.train` section" do
+    test "train? is true without a `merge.train` section, with the default caps" do
       @spec.expects(:load_config).returns('merge' => { 'method' => 'merge' })
+      assert_predicate @spec, :train?
+      assert_equal 2, @spec.train_max_prs
+      assert_equal 0, @spec.train_max_commits
+    end
+
+    test "train? is true without a `merge` section" do
+      @spec.expects(:load_config).returns({})
+      assert_predicate @spec, :train?
+    end
+
+    test "train? is false with `merge.train: false`, also after the cache" do
+      @spec.expects(:load_config).returns('merge' => { 'train' => false })
       refute_predicate @spec, :train?
+      refute_predicate DeploySpec.load(DeploySpec.dump(@spec)), :train?
     end
 
     test "the train caps default to 2 pull requests and no commit limit" do
@@ -1184,11 +1197,10 @@ module Shipit
       assert_equal [], @spec.ticket_checks
     end
 
-    test "ticket maps each check of `ci.ticket` to its command, and does not turn on the train" do
+    test "ticket maps each check of `ci.ticket` to its command" do
       @spec.expects(:load_config).returns('ci' => { 'ticket' => { 'lint-ticket' => 'start lint', 'unit-ticket' => 'start unit' } })
       assert_equal %w(lint-ticket unit-ticket), @spec.ticket_checks
       assert_equal 'start unit', @spec.ticket['unit-ticket']
-      refute_predicate @spec, :train?
       assert_equal @spec.ticket, DeploySpec.load(DeploySpec.dump(@spec)).ticket
     end
 

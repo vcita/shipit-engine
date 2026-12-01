@@ -280,8 +280,9 @@ module Shipit
       end
     end
 
+    # On for every stack. `merge.train: false` turns it off.
     def train?
-      config('merge', 'train').is_a?(Hash)
+      config('merge', 'train') != false
     end
 
     # 0 means no limit.

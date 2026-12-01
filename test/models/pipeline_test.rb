@@ -180,12 +180,12 @@ module Shipit
       assert_equal %w(emergency promote single default), @pipeline.build_modes
     end
 
-    test ".default_mode is the train only for a stack with a train config" do
-      assert_equal Pipeline::MERGE_MODE_SINGLE, Pipeline.default_mode(@stack)
+    test ".default_mode is the train, and single for a stack with `merge.train: false`" do
+      assert_equal Pipeline::MERGE_MODE_TRAIN, Pipeline.default_mode(@stack)
 
-      train_config({})
+      train_config(false)
 
-      assert_equal Pipeline::MERGE_MODE_TRAIN, Pipeline.default_mode(@stack.reload)
+      assert_equal Pipeline::MERGE_MODE_SINGLE, Pipeline.default_mode(@stack.reload)
     end
 
     test "#remove_invalid_merge_requests takes a pull request into a train when its ticket checks are green" do
