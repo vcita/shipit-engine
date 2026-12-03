@@ -536,7 +536,8 @@ module Shipit
       assert_predicate build, :completed?
     end
 
-    test "#generate_predictive_build keeps the default mode of a stack without a train config as it was" do
+    test "#generate_predictive_build keeps the default mode of a stack with `merge.train: false` as it was" do
+      Stack.any_instance.stubs(:train?).returns(false)
       @build.cancel
       @pipeline.stubs(:release_candidates).returns([])
       @pipeline.stubs(:release_candidates).with(Pipeline::MERGE_MODE_TRAIN).returns([@first, @second])
