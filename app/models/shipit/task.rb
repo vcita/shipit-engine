@@ -156,7 +156,7 @@ module Shipit
     end
 
     def set_metrics
-      pipeline = stack.pipeline.id.to_s
+      pipeline = stack.pipeline.try(:id).to_s
       stack_name = stack.repository.full_name
       if predictive_build_id.present?
         predictive_build = Shipit::PredictiveBuild.find(predictive_build_id)

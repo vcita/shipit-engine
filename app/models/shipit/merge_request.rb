@@ -145,11 +145,13 @@ module Shipit
     after_commit :stop_running_build
 
     def set_metrics
-      labels = {pipeline: stack.pipeline.id.to_s, stack: stack.repository.full_name, mode: mode, status: merge_status.to_s}
+      labels = {
+        pipeline: stack.pipeline.try(:id).to_s, stack: stack.repository.full_name, mode: mode, status: merge_status.to_s,
+      }
       seconds = (updated_at - created_at).to_i
       ApplicationMetrics.increment_counter(:merge_requests_count, labels)
       ApplicationMetrics.increment_counter(:merge_requests_duration_seconds_sum, labels, seconds)
-      labels = {pipeline: stack.pipeline.id.to_s, stack: stack.repository.full_name}
+      labels = {pipeline: stack.pipeline.try(:id).to_s, stack: stack.repository.full_name}
       count_pending_prs = MergeRequest.where(stack: stack.id).pending.root.count
       ApplicationMetrics.set_gauge(:merge_requests_gauge, labels, count_pending_prs)
     rescue Exception => e
