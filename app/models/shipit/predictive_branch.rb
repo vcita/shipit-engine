@@ -272,9 +272,8 @@ module Shipit
       # delete_closed_branch(stack.github_repo_name, branch)
     end
 
-    KEPT_QUEUE_PLACE_MSG = "No task of this CI reported a failure, so the cause is in Shipit or the CI, " \
-                           "not in your code. Comment `/shipit` to run it again: " \
-                           "the pull request keeps its place in the queue."
+    KEPT_QUEUE_PLACE_MSG = "Shipit read no failed job for this CI, so the pull request keeps its place in the " \
+                           "queue. Comment `/shipit` to run it again."
 
     def additional_failed_information
       return "Failed to process your request due to CI failures.\n For additional informations, please check the github checks below.\n\nThis can be due to CI failure on another branch, if you think that the error is not related to your code you can try to run /shipit mode:single to run your PR alone (take into account that mode:single is handled only if there are no other PRs to handle so it can take some time during rush hours).\nOtherwise you can just /shipit again. \nFor more informations you can check the [Shipit documentation - Failed due to CI failures.](https://myvcita.atlassian.net/wiki/spaces/IT/pages/2174976098/Shipit+Troubleshooting+Guide#Failed-due-to-CI-failures)" if failed?
@@ -302,7 +301,16 @@ module Shipit
       jobs = predictive_build.ci_jobs_statuses + predictive_build.predictive_branches.flat_map(&:ci_jobs_statuses)
       stopped = jobs.select(&:failed?).presence || jobs.select(&:aborted?)
       if stopped.empty?
-        return "CI #{predictive_build.id} stopped, and no task reported a failure. Comment `/shipit` to start over."
+        # The verify step failed without a status line that Shipit can read (Jenkins API error, no matching
+        # build), so a job of this CI can still have failed.
+        res = ["CI #{predictive_build.id} stopped, and Shipit could not read which job failed."]
+        if jobs.any?
+          res << "Check the jobs of this CI:"
+          jobs.each { |job| res << "* #{job.name} (#{job.status}) - [#{job.link}](#{job.link})" }
+        else
+          res << "Check the Jenkins jobs of branch `#{branch}`."
+        end
+        return res.join("\n")
       end
 
       res = ["CI #{predictive_build.id} stopped because of the following tasks:"]

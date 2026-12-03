@@ -6,7 +6,7 @@ module Shipit
     belongs_to :predictive_branch, optional: true
 
     # Jenkins results that have another name here.
-    REPORTED_STATUSES = { 'success' => 'completed', 'failure' => 'failed' }.freeze
+    REPORTED_STATUSES = { 'success' => 'completed', 'failure' => 'failed', 'queued' => 'running' }.freeze
 
     def self.status_for(reported)
       status = reported.to_s.downcase

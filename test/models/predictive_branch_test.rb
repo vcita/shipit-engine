@@ -155,11 +155,22 @@ module Shipit
       assert_includes msg, "* unit_test (aborted) - [//ci/test/1/](//ci/test/1/)"
     end
 
-    test "#comment_msg names the CI when no task failed or was aborted" do
+    test "#comment_msg says that Shipit could not read the failed job when no task failed or was aborted" do
       msg = @branch.comment_msg(PredictiveBranch::PIPELINE_TASKS_FAILED)
 
-      assert_includes msg, "CI #{@branch.predictive_build.id} stopped"
+      assert_includes msg, "CI #{@branch.predictive_build.id} stopped, and Shipit could not read which job failed."
+      assert_includes msg, "Check the Jenkins jobs of branch `#{@branch.branch}`."
+      refute_includes msg, 'not in your code'
       refute_includes msg, 'Something went wrong'
+    end
+
+    test "#comment_msg lists the jobs of the CI when none failed or was aborted" do
+      CiJobsStatus.create!(predictive_branch_id: @branch.id, name: 'unit_test', status: :running, link: '//ci/test/1/')
+
+      msg = @branch.comment_msg(PredictiveBranch::PIPELINE_TASKS_FAILED)
+
+      assert_includes msg, "Check the jobs of this CI:"
+      assert_includes msg, "* unit_test (running) - [//ci/test/1/](//ci/test/1/)"
     end
 
     test "#reject_predictive_merge_requests keeps the queue place when no task failed" do

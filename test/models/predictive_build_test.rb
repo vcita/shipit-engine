@@ -130,6 +130,38 @@ module Shipit
       assert_predicate @build.reload, :failed?
     end
 
+    test "#update_status records a QUEUED report as a running job" do
+      @build.ci_pipeline_verifying
+      task = @build.predictive_build_tasks.create!(
+        stack: @stack, predictive_task_type: 'verify', allow_concurrency: true, status: 'success'
+      )
+      task.write("job_name:unit_test_lib link:https://ci/queue/item/7/ status:QUEUED id:7\n")
+
+      @build.update_status(task)
+
+      assert_equal [%w(unit_test_lib running)], @build.ci_jobs_statuses.reload.map { |job| [job.name, job.status] }
+    end
+
+    test "#update_status logs the task output when a failed verify task reports no job status" do
+      @build.ci_pipeline_verifying
+      Rails.logger.stubs(:warn)
+      Rails.logger.expects(:warn).with(all_of(includes("no failed job status"), includes("No match found for project")))
+
+      @build.update_status(failed_verify_task("No match found for project: core branch: PREDICTIVE-BRANCH-1 env: production"))
+
+      assert_predicate @build.reload, :failed?
+    end
+
+    test "#update_status does not log the task output when a job reports FAILURE" do
+      @build.ci_pipeline_verifying
+      Rails.logger.stubs(:warn)
+      Rails.logger.expects(:warn).with(includes("no failed job status")).never
+
+      @build.update_status(failed_verify_task("job_name:common_automation link:https://ci/job/1/ status:FAILURE id:1"))
+
+      assert_predicate @build.reload, :failed?
+    end
+
     private
 
     def failed_verify_task(output)
