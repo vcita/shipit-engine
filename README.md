@@ -119,7 +119,7 @@ The settings in the `shipit.yml` file relate to the different things you can do 
 * [Deployment](#deployment) (`deploy`, `rollback`, `fetch`)
 * [Environment](#environment) (`machine.environment`, `machine.directory`, `machine.cleanup`)
 * [CI](#ci) (`ci.require`, `ci.hide`, `ci.allow_failures`)
-* [Merge Queue](#merge-queue) (`merge.revalidate_after`, `merge.require`, `merge.ignore`, `merge.max_divergence`)
+* [Merge Queue](#merge-queue) (`merge.revalidate_after`, `merge.require`, `merge.ignore`, `merge.max_divergence`, `merge.train`)
 * [Custom Tasks](#custom-tasks) (`tasks`)
 * [Custom links](#custom-links) (`links`)
 * [Review Process](#review-process) (`review.checklist`, `review.monitoring`, `review.checks`)
@@ -471,6 +471,21 @@ For example:
 merge:
   max_divergence:
     age: 72h
+```
+
+**<code>merge.train</code>** the PR train: Shipit tests the pull requests of the queue together, in one CI run, and merges them when the run passes. It is on for every stack. `max_prs` is the maximum number of pull requests in a train (default 2, 0 means no limit), `max_commits` the maximum number of commits (default 0, no limit), and `culprit_confidence` the confidence the culprit finder needs to remove one pull request from a red train (default 0.7).
+
+For example:
+```yml
+merge:
+  train:
+    max_prs: 3
+```
+
+Set it to `false` to test and merge one pull request at a time:
+```yml
+merge:
+  train: false
 ```
 
 <h3 id="custom-tasks">Custom tasks</h3>
