@@ -276,7 +276,7 @@ module Shipit
                            "queue. Comment `/shipit` to run it again."
 
     def additional_failed_information
-      return "Failed to process your request due to CI failures.\n For additional informations, please check the github checks below.\n\nThis can be due to CI failure on another branch, if you think that the error is not related to your code you can try to run /shipit mode:single to run your PR alone (take into account that mode:single is handled only if there are no other PRs to handle so it can take some time during rush hours).\nOtherwise you can just /shipit again. \nFor more informations you can check the [Shipit documentation - Failed due to CI failures.](https://myvcita.atlassian.net/wiki/spaces/IT/pages/2174976098/Shipit+Troubleshooting+Guide#Failed-due-to-CI-failures)" if failed?
+      return failed_branch_information if failed?
       failed_branches = []
       predictive_build.predictive_branches.each do |p_build_branch|
         failed_branches << p_build_branch if p_build_branch.failed?
@@ -295,11 +295,44 @@ module Shipit
       res
     end
 
-    # The jobs that stopped the CI when no branch failed: a pipeline job in most cases.
+    TROUBLESHOOTING_LINK = "[Shipit troubleshooting](https://myvcita.atlassian.net/wiki/spaces/IT/pages/2174976098/" \
+                           "Shipit+Troubleshooting+Guide#Failed-due-to-CI-failures)"
+
+    # The checks of this repository failed. A train with two or more pull requests in this repository does not get
+    # here: RedTrain runs each of them alone. With no failed job, reject_predictive_merge_requests adds that the pull
+    # request keeps its queue place, so this message gives no next step then.
+    def failed_branch_information
+      tested = "this pull request"
+      tested += " and the pull requests linked to it" if predictive_merge_requests.size > 1
+      stopped = stopping_jobs
+      res = ["CI #{predictive_build.id} failed. The checks of #{stack.repository.full_name} tested only #{tested}, " \
+             "so no other pull request caused the failure."]
+      if stopped.empty?
+        res << "Shipit read no failed check. See the GitHub checks below."
+      else
+        res << "Failed checks:"
+        stopped.each { |job| res << "* #{job.name} (#{job.status}) - [#{job.link}](#{job.link})" }
+        res << "An aborted check often ran past its time limit in Jenkins." if stopped.none?(&:failed?)
+      end
+      res << ""
+      res << "Fix the failure, then comment `/shipit`." if stopped.any?(&:failed?)
+      res << TROUBLESHOOTING_LINK
+      res.join("\n")
+    end
+
+    def ci_jobs
+      predictive_build.ci_jobs_statuses + predictive_build.predictive_branches.flat_map(&:ci_jobs_statuses)
+    end
+
     # A failed job aborts the other jobs, so the aborted jobs count only when no job failed.
+    def stopping_jobs(jobs = ci_jobs)
+      jobs.select(&:failed?).presence || jobs.select(&:aborted?)
+    end
+
+    # The jobs that stopped the CI when no branch failed: a pipeline job in most cases.
     def stopped_ci_information
-      jobs = predictive_build.ci_jobs_statuses + predictive_build.predictive_branches.flat_map(&:ci_jobs_statuses)
-      stopped = jobs.select(&:failed?).presence || jobs.select(&:aborted?)
+      jobs = ci_jobs
+      stopped = stopping_jobs(jobs)
       if stopped.empty?
         # The verify step failed without a status line that Shipit can read (Jenkins API error, no matching
         # build), so a job of this CI can still have failed.

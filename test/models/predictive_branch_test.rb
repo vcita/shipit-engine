@@ -173,6 +173,33 @@ module Shipit
       assert_includes msg, "* unit_test (running) - [//ci/test/1/](//ci/test/1/)"
     end
 
+    test "#comment_msg says that the failure of a repository's checks comes from its pull request" do
+      put_merge_request_in_branch
+      CiJobsStatus.create!(predictive_branch_id: @branch.id, name: 'e2e_test', status: :failed, link: '//ci/e2e/1/')
+      @branch.update!(status: 'failed')
+
+      msg = @branch.comment_msg(PredictiveBranch::STACK_TASKS_FAILED)
+
+      assert_includes msg, "CI #{@branch.predictive_build.id} failed. The checks of #{@stack.repository.full_name} " \
+                          "tested only this pull request, so no other pull request caused the failure."
+      assert_includes msg, "* e2e_test (failed) - [//ci/e2e/1/](//ci/e2e/1/)"
+      assert_includes msg, "Fix the failure, then comment `/shipit`."
+      refute_includes msg, 'another branch'
+      refute_includes msg, 'single'
+    end
+
+    test "#comment_msg names the aborted checks of a failed branch and gives no next step" do
+      put_merge_request_in_branch
+      CiJobsStatus.create!(predictive_branch_id: @branch.id, name: 'e2e_test', status: :aborted, link: '//ci/e2e/1/')
+      @branch.update!(status: 'failed')
+
+      msg = @branch.comment_msg(PredictiveBranch::STACK_TASKS_FAILED)
+
+      assert_includes msg, "* e2e_test (aborted) - [//ci/e2e/1/](//ci/e2e/1/)"
+      assert_includes msg, "An aborted check often ran past its time limit in Jenkins."
+      refute_includes msg, 'Fix the failure'
+    end
+
     test "#reject_predictive_merge_requests keeps the queue place when no task failed" do
       pmr = put_merge_request_in_branch
       requested_at = 3.hours.ago.utc.change(usec: 0)
