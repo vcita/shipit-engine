@@ -298,20 +298,15 @@ module Shipit
     TROUBLESHOOTING_LINK = "[Shipit troubleshooting](https://myvcita.atlassian.net/wiki/spaces/IT/pages/2174976098/" \
                            "Shipit+Troubleshooting+Guide#Failed-due-to-CI-failures)"
 
-    # The checks of this branch failed. With no failed job, reject_predictive_merge_requests adds that the pull
+    # The checks of this repository failed. A train with two or more pull requests in this repository does not get
+    # here: RedTrain runs each of them alone. With no failed job, reject_predictive_merge_requests adds that the pull
     # request keeps its queue place, so this message gives no next step then.
     def failed_branch_information
-      prs = predictive_build.predictive_branches.flat_map do |p_branch|
-        repo = p_branch.stack.repository.full_name
-        p_branch.predictive_merge_requests.map { |pmr| "#{repo}##{pmr.merge_request.number}" }
-      end
+      tested = "this pull request"
+      tested += " and the pull requests linked to it" if predictive_merge_requests.size > 1
       stopped = stopping_jobs
-      res = if prs.size > 1
-        ["CI #{predictive_build.id} failed. It tested #{prs.size} pull requests together: #{prs.join(', ')}."]
-      else
-        ["CI #{predictive_build.id} failed. It tested only this pull request, " \
-         "so no other pull request caused the failure."]
-      end
+      res = ["CI #{predictive_build.id} failed. The checks of #{stack.repository.full_name} tested only #{tested}, " \
+             "so no other pull request caused the failure."]
       if stopped.empty?
         res << "Shipit read no failed check. See the GitHub checks below."
       else
@@ -320,13 +315,7 @@ module Shipit
         res << "An aborted check often ran past its time limit in Jenkins." if stopped.none?(&:failed?)
       end
       res << ""
-      if stopped.any?(&:failed?)
-        res << if prs.size > 1
-          "If the failure does not come from your change, comment `/shipit single` to test this pull request alone."
-        else
-          "Fix the failure, then comment `/shipit`."
-        end
-      end
+      res << "Fix the failure, then comment `/shipit`." if stopped.any?(&:failed?)
       res << TROUBLESHOOTING_LINK
       res.join("\n")
     end
