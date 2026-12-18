@@ -690,6 +690,38 @@ module Shipit
       refute_includes msg, "Expected"
     end
 
+    test "#queue_message puts a promoted pull request that is still in fetching before the queued ones" do
+      travel_to(Time.utc(2026, 11, 17, 12, 0)) do
+        queue_in_order(@unknown)
+        @pending.update_columns(merge_status: 'fetching', mode: Pipeline::MERGE_MODE_PROMOTE)
+        finished_build(minutes: 50)
+        running = PredictiveBuild.create!(pipeline: @pipeline, branch: 'PREDICTIVE-BRANCH-RUNNING', created_at: 10.minutes.ago)
+        running.tasks_running
+
+        msg = @pipeline.queue_message(@pending.reload)
+
+        # The promoted pull request runs in the next CI, when the 40 minutes of the running CI end.
+        assert_includes msg, "number 1 in the merge queue"
+        assert_includes msg, "Expected CI start: about 12:40 UTC"
+        assert_includes msg, "Expected merge: about 13:30 UTC (a CI takes about 50 minutes)"
+      end
+    end
+
+    test "#queue_message puts a train pull request that is still in fetching after the queued ones" do
+      MergeRequest.where(stack: @stack).where.not(id: [@pending.id, @unknown.id]).update_all(merge_status: 'canceled')
+      queue_in_order(@unknown)
+      @pending.update_columns(merge_status: 'fetching', mode: Pipeline::MERGE_MODE_TRAIN)
+
+      assert_includes @pipeline.queue_message(@pending.reload), "number 2 in the merge queue"
+    end
+
+    test "#queue_message says the CI starts now for a pull request in fetching that nothing waits before" do
+      MergeRequest.where(stack: @stack).where.not(id: @pending.id).update_all(merge_status: 'canceled')
+      @pending.update_columns(merge_status: 'fetching', mode: Pipeline::MERGE_MODE_PROMOTE)
+
+      assert_equal "Shipit starts the CI for this pull request within a minute.", @pipeline.queue_message(@pending.reload)
+    end
+
     private
 
     # The only pending pull request of the stack, in train mode.

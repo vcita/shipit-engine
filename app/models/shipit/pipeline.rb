@@ -185,7 +185,7 @@ module Shipit
     def queue_message(merge_request)
       root = merge_request.with_parent_merge_request || merge_request
       wip = build_in_progress
-      queued = queued_roots
+      queued = queued_roots(root)
       if !wip && queued.first == root
         start = "Shipit starts the CI for this pull request within a minute."
         return [start, ticket_message(merge_request)].compact.join(" ")
@@ -401,8 +401,12 @@ module Shipit
     private
 
     # Roots that wait for a build. Each build takes one root and its linked pull requests.
-    def queued_roots
-      queue_order(merge_requests.pending.root.to_a).reject { |mr| mr.predictive_merge_request.waiting.any? }
+    # The root of a new /shipit is still in fetching when Shipit writes the reply, so the
+    # caller can pass it in to count it at its place in the queue.
+    def queued_roots(fetching_root = nil)
+      roots = merge_requests.pending.root.to_a
+      roots << fetching_root if fetching_root&.fetching? && roots.exclude?(fetching_root)
+      queue_order(roots).reject { |mr| mr.predictive_merge_request.waiting.any? }
     end
 
     def typical_build_minutes
