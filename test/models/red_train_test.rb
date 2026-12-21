@@ -94,6 +94,35 @@ module Shipit
       @build.update_status(failed_verify_task(nil))
     end
 
+    test "an answer below the threshold that names a pull request goes into the comment as a hint" do
+      MergeRequest.any_instance.expects(:set_comment).with(
+        regexp_matches(/suggests .*##{@first.number} as the cause \(confidence 0.4\).*from a confidence of 0.7.*> It broke login.*removed this pull request/m),
+      ).twice
+
+      @build.update_status(failed_verify_task(culprit_pr: @first.number, confidence: 0.4, reason: 'It broke login'))
+
+      assert_stopped(@first, @second)
+      assert_nil @build.reload.culprit_merge_request
+    end
+
+    test "in record-only mode an answer without a culprit goes into the comment" do
+      DeploySpec.any_instance.stubs(:train_culprit_confidence).returns(1.1)
+      MergeRequest.any_instance.expects(:set_comment).with(
+        regexp_matches(/found no pull request of the train .*\(confidence 0.9\).*from a confidence of 1.1.*> An outage/m),
+      ).twice
+
+      @build.update_status(failed_verify_task(culprit_pr: nil, confidence: 0.9, reason: 'An outage'))
+
+      assert_stopped(@first, @second)
+      assert_equal RedTrain::DECISION_LOW_CONFIDENCE, @build.reload.train_decision
+    end
+
+    test "an answer that names a pull request outside the train gives no hint" do
+      MergeRequest.any_instance.expects(:set_comment).with(regexp_matches(/could not name/)).twice
+
+      @build.update_status(failed_verify_task(culprit_pr: 99_999, confidence: 0.4))
+    end
+
     test "with `on_red: single` an answer below the threshold sends the pull requests to single mode" do
       single_on_red
       @build.update_status(failed_verify_task(culprit_pr: @first.number, confidence: 0.4))

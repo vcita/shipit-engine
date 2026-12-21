@@ -47,6 +47,7 @@ module Shipit
           run_in_next_train(rest, nil)
         else
           decision = DECISION_LOW_CONFIDENCE
+          @hint = hint(answer)
           hold(rest, decision)
         end
 
@@ -212,21 +213,41 @@ module Shipit
         "the next train. You do not need to comment `/shipit` again."
     end
 
+    # An answer below the threshold, for example in record-only mode, still helps the authors check the failure.
+    def hint(answer)
+      return unless answer.present?
+
+      confidence = "(confidence #{answer['confidence']}). Shipit acts only from a confidence of " \
+                   "#{format('%g', threshold)}, so this is a hint."
+      text = if answer['culprit_pr'].nil?
+        "The culprit finder found no pull request of the train that caused the failure #{confidence}"
+      elsif (suggested = named_merge_request(answer))
+        "The culprit finder suggests #{link(suggested)} as the cause #{confidence}"
+      end
+      return unless text
+
+      reason = answer['reason'].to_s.tr("\n", ' ').truncate(1000)
+      reason.present? ? "#{text}\n\n> #{reason}\n\n" : "#{text} "
+    end
+
     def cause(decision)
-      case decision
+      return @hint if decision == DECISION_LOW_CONFIDENCE && @hint
+
+      text = case decision
       when DECISION_SECOND_RED then "This is the second failed train in a row for its pull requests."
       when DECISION_STACK_CI then "The repository checks failed on the combined branch of more than one pull request."
       else "Shipit could not name the pull request that caused the failure."
       end
+      "#{text} "
     end
 
     def stop_comment(decision)
-      "CI #{@build.id} failed. #{cause(decision)} Shipit removed this pull request from the merge queue. " \
+      "CI #{@build.id} failed. #{cause(decision)}Shipit removed this pull request from the merge queue. " \
         "Check the failed jobs. When this pull request is not the cause, or after the fix, comment `/shipit` again."
     end
 
     def alone_comment(decision)
-      "CI #{@build.id} failed. #{cause(decision)} This pull request stays in the merge queue and runs alone " \
+      "CI #{@build.id} failed. #{cause(decision)}This pull request stays in the merge queue and runs alone " \
         "(single mode). You do not need to comment `/shipit` again."
     end
   end
