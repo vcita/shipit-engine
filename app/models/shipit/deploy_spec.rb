@@ -6,6 +6,8 @@ module Shipit
     Error = Class.new(StandardError)
     TRAIN_DEFAULT_MAX_PRS = 2
     TRAIN_DEFAULT_CULPRIT_CONFIDENCE = 0.7
+    TRAIN_ON_RED_STOP = 'stop'
+    TRAIN_ON_RED_SINGLE = 'single'
 
     class << self
       attr_accessor :pretty_generate
@@ -296,6 +298,10 @@ module Shipit
 
     def train_culprit_confidence
       (config('merge', 'train', 'culprit_confidence') || TRAIN_DEFAULT_CULPRIT_CONFIDENCE).to_f
+    end
+
+    def train_on_red
+      config('merge', 'train', 'on_red') == TRAIN_ON_RED_SINGLE ? TRAIN_ON_RED_SINGLE : TRAIN_ON_RED_STOP
     end
 
     def review_checks

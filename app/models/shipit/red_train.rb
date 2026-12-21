@@ -38,16 +38,16 @@ module Shipit
         if culprit
           decision = DECISION_CULPRIT_REJECTED
           reject_culprit(culprit, named, answer)
-          second_red ? run_alone(rest, DECISION_SECOND_RED) : run_in_next_train(rest, culprit)
+          second_red ? hold(rest, DECISION_SECOND_RED) : run_in_next_train(rest, culprit)
         elsif second_red
           decision = DECISION_SECOND_RED
-          run_alone(rest, decision)
+          hold(rest, decision)
         elsif confident?(answer) && answer['culprit_pr'].nil?
           decision = DECISION_NO_CULPRIT
           run_in_next_train(rest, nil)
         else
           decision = DECISION_LOW_CONFIDENCE
-          run_alone(rest, decision)
+          hold(rest, decision)
         end
 
         @build.update!(culprit_finder_answer: answer&.to_json, train_decision: decision, culprit_merge_request: named)
@@ -60,7 +60,7 @@ module Shipit
       return false if failed.size < 2
 
       decide do
-        run_alone(failed, DECISION_STACK_CI)
+        hold(failed, DECISION_STACK_CI)
         @build.update!(train_decision: DECISION_STACK_CI)
       end
       true
@@ -104,10 +104,18 @@ module Shipit
       waiting.select { |pmr| group(root).include?(pmr.merge_request) }
     end
 
+    def train_specs
+      @train_specs ||= @build.predictive_branches.map(&:stack).select(&:train?).map(&:cached_deploy_spec)
+    end
+
     def threshold
-      stacks = @build.predictive_branches.map(&:stack).select(&:train?)
-      confidences = stacks.map { |stack| stack.cached_deploy_spec.train_culprit_confidence }
-      confidences.max || DeploySpec::TRAIN_DEFAULT_CULPRIT_CONFIDENCE
+      train_specs.map(&:train_culprit_confidence).max || DeploySpec::TRAIN_DEFAULT_CULPRIT_CONFIDENCE
+    end
+
+    # In an outage, or with a broken pull request, most single runs after a red train fail again
+    # and hold the queue. The pull requests leave the queue unless every stack asks for single mode.
+    def stop_on_red?
+      train_specs.any? { |spec| spec.train_on_red == DeploySpec::TRAIN_ON_RED_STOP }
     end
 
     def confident?(answer)
@@ -152,6 +160,19 @@ module Shipit
       end
     end
 
+    def hold(roots, decision)
+      stop_on_red? ? stop(roots, decision) : run_alone(roots, decision)
+    end
+
+    def stop(roots, decision)
+      roots.each do |root|
+        group_pmrs(root).each do |pmr|
+          comment(pmr, stop_comment(decision))
+          pmr.reject(nil, reason: 'ci_failing')
+        end
+      end
+    end
+
     def run_alone(roots, decision)
       roots.each do |root|
         group(root).each { |mr| mr.update!(mode: Pipeline::MERGE_MODE_SINGLE) }
@@ -191,13 +212,21 @@ module Shipit
         "the next train. You do not need to comment `/shipit` again."
     end
 
-    def alone_comment(decision)
-      cause = case decision
+    def cause(decision)
+      case decision
       when DECISION_SECOND_RED then "This is the second failed train in a row for its pull requests."
       when DECISION_STACK_CI then "The repository checks failed on the combined branch of more than one pull request."
       else "Shipit could not name the pull request that caused the failure."
       end
-      "CI #{@build.id} failed. #{cause} This pull request stays in the merge queue and runs alone " \
+    end
+
+    def stop_comment(decision)
+      "CI #{@build.id} failed. #{cause(decision)} Shipit removed this pull request from the merge queue. " \
+        "Check the failed jobs. When this pull request is not the cause, or after the fix, comment `/shipit` again."
+    end
+
+    def alone_comment(decision)
+      "CI #{@build.id} failed. #{cause(decision)} This pull request stays in the merge queue and runs alone " \
         "(single mode). You do not need to comment `/shipit` again."
     end
   end
