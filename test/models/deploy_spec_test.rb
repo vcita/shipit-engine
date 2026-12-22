@@ -1177,18 +1177,31 @@ module Shipit
       assert_predicate @spec, :train?
       assert_equal 2, @spec.train_max_prs
       assert_equal 0, @spec.train_max_commits
+      refute_predicate @spec, :train_culprit_finder?
       assert_in_delta 0.7, @spec.train_culprit_confidence
+      assert_equal 'stop', @spec.train_on_red
     end
 
     test "the train config survives the cache" do
       @spec.expects(:load_config).returns(
-        'merge' => { 'train' => { 'max_prs' => 3, 'max_commits' => 40, 'culprit_confidence' => 0.85 } },
+        'merge' => {
+          'train' => {
+            'max_prs' => 3, 'max_commits' => 40, 'culprit_finder' => true, 'culprit_confidence' => 0.85, 'on_red' => 'single'
+          },
+        },
       )
       cached = DeploySpec.load(DeploySpec.dump(@spec))
       assert_predicate cached, :train?
       assert_equal 3, cached.train_max_prs
       assert_equal 40, cached.train_max_commits
+      assert_predicate cached, :train_culprit_finder?
       assert_in_delta 0.85, cached.train_culprit_confidence
+      assert_equal 'single', cached.train_on_red
+    end
+
+    test "an unknown `merge.train.on_red` value stops the pull requests of a red train" do
+      @spec.expects(:load_config).returns('merge' => { 'train' => { 'on_red' => 'alone' } })
+      assert_equal 'stop', @spec.train_on_red
     end
 
     test "ticket is empty without `ci.ticket`" do

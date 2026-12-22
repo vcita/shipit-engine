@@ -473,7 +473,7 @@ merge:
     age: 72h
 ```
 
-**<code>merge.train</code>** the PR train: Shipit tests the pull requests of the queue together, in one CI run, and merges them when the run passes. It is on for every stack. `max_prs` is the maximum number of pull requests in a train (default 2, 0 means no limit), `max_commits` the maximum number of commits (default 0, no limit), and `culprit_confidence` the confidence the culprit finder needs to remove one pull request from a red train (default 0.7).
+**<code>merge.train</code>** the PR train: Shipit tests the pull requests of the queue together, in one CI run, and merges them when the run passes. It is on for every stack. `max_prs` is the maximum number of pull requests in a train (default 2, 0 means no limit), `max_commits` the maximum number of commits (default 0, no limit), `culprit_finder` whether Shipit acts on the answer of the culprit finder for a red train (default `false`: the answer is only a hint in the comment; in a train with more than one repository, each of them must set `true`), `culprit_confidence` the confidence the answer needs before Shipit acts on it (default 0.7), and `on_red` what happens to the pull requests of a red train when the finder names no culprit: `stop` removes them from the merge queue (default), `single` runs each of them alone.
 
 For example:
 ```yml
