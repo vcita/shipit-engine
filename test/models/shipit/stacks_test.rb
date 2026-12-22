@@ -199,6 +199,50 @@ module Shipit
       @stack.update_deployed_revision(last_deploy.since_commit.sha)
     end
 
+    test "#create does not assign a pipeline when SHIPIT_DEDICATED_PIPELINE_PER_STACK is not set" do
+      with_dedicated_pipeline_per_stack(nil) do
+        stack = Stack.create!(repository: Repository.new(owner: "foo", name: "no-pipeline"))
+        assert_nil stack.pipeline
+      end
+    end
+
+    test "#create does not assign a pipeline when SHIPIT_DEDICATED_PIPELINE_PER_STACK is false" do
+      with_dedicated_pipeline_per_stack('false') do
+        stack = Stack.create!(repository: Repository.new(owner: "foo", name: "no-pipeline"))
+        assert_nil stack.pipeline
+      end
+    end
+
+    test "#create assigns a dedicated pipeline named after the repository when SHIPIT_DEDICATED_PIPELINE_PER_STACK is true" do
+      with_dedicated_pipeline_per_stack('true') do
+        stack = nil
+        assert_difference -> { Pipeline.count }, 1 do
+          stack = Stack.create!(repository: Repository.new(owner: "foo", name: "new-service"))
+        end
+        assert_equal 'new-service', stack.reload.pipeline.name
+        assert_equal Rails.env, stack.pipeline.environment
+      end
+    end
+
+    test "#create reuses the pipeline that has the repository name" do
+      pipeline = Pipeline.create!(name: 'new-service', environment: 'production')
+      with_dedicated_pipeline_per_stack('true') do
+        assert_no_difference -> { Pipeline.count } do
+          stack = Stack.create!(repository: Repository.new(owner: "foo", name: "new-service"))
+          assert_equal pipeline, stack.reload.pipeline
+        end
+      end
+    end
+
+    test "#create keeps a pipeline that is given" do
+      pipeline = Pipeline.create!(name: 'shared', environment: 'production')
+      with_dedicated_pipeline_per_stack('true') do
+        stack = Stack.create!(repository: Repository.new(owner: "foo", name: "new-service"), pipeline: pipeline)
+        assert_equal pipeline, stack.reload.pipeline
+        refute Pipeline.exists?(name: 'new-service')
+      end
+    end
+
     test "#create queues a GithubSyncJob" do
       assert_enqueued_with(job: GithubSyncJob) do
         Stack.create!(repository: shipit_repositories(:rails))
@@ -957,6 +1001,14 @@ module Shipit
 
     def create_deploy_spec(spec)
       Shipit::DeploySpec.new(spec.stringify_keys)
+    end
+
+    def with_dedicated_pipeline_per_stack(value)
+      previous = ENV['SHIPIT_DEDICATED_PIPELINE_PER_STACK']
+      ENV['SHIPIT_DEDICATED_PIPELINE_PER_STACK'] = value
+      yield
+    ensure
+      ENV['SHIPIT_DEDICATED_PIPELINE_PER_STACK'] = previous
     end
   end
 end

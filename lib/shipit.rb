@@ -79,6 +79,11 @@ module Shipit
     ENV['SHIPIT_ENABLE_SAMESITE_NONE'].present?
   end
 
+  # Off unless set, so "false" in the Helm values keeps it off.
+  def dedicated_pipeline_per_stack?
+    %w(1 true).include?(ENV['SHIPIT_DEDICATED_PIPELINE_PER_STACK'].to_s.strip.downcase)
+  end
+
   def app_name
     @app_name ||= secrets.app_name || Rails.application.class.name.split(':').first || 'Shipit'
   end
