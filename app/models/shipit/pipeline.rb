@@ -185,7 +185,7 @@ module Shipit
     def queue_message(merge_request)
       root = merge_request.with_parent_merge_request || merge_request
       wip = build_in_progress
-      queued = queued_roots
+      queued = queued_roots(root)
       if !wip && queued.first == root
         start = "Shipit starts the CI for this pull request within a minute."
         return [start, ticket_message(merge_request)].compact.join(" ")
@@ -311,8 +311,7 @@ module Shipit
                                   "this pull request from the merge queue. Comment `/shipit` to run them one " \
                                   "more time, or fix them and push.")
       elsif merge_request.ticket_wait_started?
-        merge_request.set_comment("This pull request waits for its ticket. These checks are not green on the " \
-                                  "last commit: #{names}. Shipit starts the CI of the pull request when they pass.")
+        merge_request.set_comment(ticket_wait_message(names, missing))
       elsif merge_request.ticket_timed_out?
         merge_request.end_ticket_wait
         merge_request.reject!('ticket_missing')
@@ -321,6 +320,16 @@ module Shipit
                                   "request from the merge queue. Comment `/shipit` again when the checks are green.")
       end
       false
+    end
+
+    # Tells the author that there is nothing to do: a pull request that is closed and opened again loses its place.
+    def ticket_wait_message(names, missing)
+      msg = "This pull request waits for its ticket. These checks are not green on the last commit: #{names}."
+      if missing.any?
+        msg += " Shipit started #{missing.map { |check| "`#{check}`" }.join(', ')}, which had no run on this commit."
+      end
+      "#{msg} The pull request stays in the merge queue, and Shipit starts its CI when the checks pass. " \
+        "You do not need to comment `/shipit` again."
     end
 
     # For a build that started before the ticket was green. True when the ticket passed. A failed
@@ -392,8 +401,12 @@ module Shipit
     private
 
     # Roots that wait for a build. Each build takes one root and its linked pull requests.
-    def queued_roots
-      queue_order(merge_requests.pending.root.to_a).reject { |mr| mr.predictive_merge_request.waiting.any? }
+    # The root of a new /shipit is still in fetching when Shipit writes the reply, so the
+    # caller can pass it in to count it at its place in the queue.
+    def queued_roots(fetching_root = nil)
+      roots = merge_requests.pending.root.to_a
+      roots << fetching_root if fetching_root&.fetching? && roots.exclude?(fetching_root)
+      queue_order(roots).reject { |mr| mr.predictive_merge_request.waiting.any? }
     end
 
     def typical_build_minutes

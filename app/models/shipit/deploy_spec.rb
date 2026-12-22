@@ -6,6 +6,8 @@ module Shipit
     Error = Class.new(StandardError)
     TRAIN_DEFAULT_MAX_PRS = 2
     TRAIN_DEFAULT_CULPRIT_CONFIDENCE = 0.7
+    TRAIN_ON_RED_STOP = 'stop'
+    TRAIN_ON_RED_SINGLE = 'single'
 
     class << self
       attr_accessor :pretty_generate
@@ -280,8 +282,9 @@ module Shipit
       end
     end
 
+    # On for every stack. `merge.train: false` turns it off.
     def train?
-      config('merge', 'train').is_a?(Hash)
+      config('merge', 'train') != false
     end
 
     # 0 means no limit.
@@ -293,8 +296,17 @@ module Shipit
       config('merge', 'train', 'max_commits').to_i
     end
 
+    # Off by default: Shipit shows the culprit finder's answer as a hint and does not act on it.
+    def train_culprit_finder?
+      config('merge', 'train', 'culprit_finder') == true
+    end
+
     def train_culprit_confidence
       (config('merge', 'train', 'culprit_confidence') || TRAIN_DEFAULT_CULPRIT_CONFIDENCE).to_f
+    end
+
+    def train_on_red
+      config('merge', 'train', 'on_red') == TRAIN_ON_RED_SINGLE ? TRAIN_ON_RED_SINGLE : TRAIN_ON_RED_STOP
     end
 
     def review_checks

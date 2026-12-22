@@ -65,7 +65,7 @@ module Shipit
 
     def set_metrics
       super()
-      pipeline = stack.pipeline.id.to_s
+      pipeline = stack.pipeline.try(:id).to_s
       stack_name = stack.repository.full_name
       labels = {pipeline: pipeline, stack: stack_name}
       value = 0

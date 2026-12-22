@@ -180,12 +180,12 @@ module Shipit
       assert_equal %w(emergency promote single default), @pipeline.build_modes
     end
 
-    test ".default_mode is the train only for a stack with a train config" do
-      assert_equal Pipeline::MERGE_MODE_SINGLE, Pipeline.default_mode(@stack)
+    test ".default_mode is the train, and single for a stack with `merge.train: false`" do
+      assert_equal Pipeline::MERGE_MODE_TRAIN, Pipeline.default_mode(@stack)
 
-      train_config({})
+      train_config(false)
 
-      assert_equal Pipeline::MERGE_MODE_TRAIN, Pipeline.default_mode(@stack.reload)
+      assert_equal Pipeline::MERGE_MODE_SINGLE, Pipeline.default_mode(@stack.reload)
     end
 
     test "#remove_invalid_merge_requests takes a pull request into a train when its ticket checks are green" do
@@ -228,6 +228,18 @@ module Shipit
       ticket_status(@pending, 'lint', 'pending')
       Shipit.github.api.stubs(:add_comment)
       TicketRun.expects(:request).with(@stack, sha: @pending.head.sha, branch: @pending.branch, checks: %w(unit)).once
+
+      assert_empty @pipeline.remove_invalid_merge_requests([@pending], Pipeline::MERGE_MODE_TRAIN)
+    end
+
+    test "#remove_invalid_merge_requests tells the author that Shipit started a missing ticket check" do
+      ticket_config(%w(lint unit))
+      ticket_status(@pending, 'lint', 'pending')
+      TicketRun.stubs(:request).returns(true)
+      Shipit.github.api.expects(:add_comment).with(
+        @stack.repository.full_name, @pending.number,
+        regexp_matches(/Shipit started `unit`, which had no run.*stays in the merge queue.*do not need to comment/m),
+      ).once
 
       assert_empty @pipeline.remove_invalid_merge_requests([@pending], Pipeline::MERGE_MODE_TRAIN)
     end
@@ -324,8 +336,8 @@ module Shipit
       assert_equal 'ticket_missing', @pending.rejection_reason
     end
 
-    test "#remove_invalid_merge_requests asks for a ticket in single mode, without a train config" do
-      ticket_config(%w(lint))
+    test "#remove_invalid_merge_requests asks for a ticket in single mode, with `merge.train: false`" do
+      ticket_config(%w(lint), train: false)
       ticket_status(@pending, 'lint', 'failure')
       Shipit.github.api.stubs(:add_comment)
 
@@ -678,6 +690,38 @@ module Shipit
       refute_includes msg, "Expected"
     end
 
+    test "#queue_message puts a promoted pull request that is still in fetching before the queued ones" do
+      travel_to(Time.utc(2026, 11, 17, 12, 0)) do
+        queue_in_order(@unknown)
+        @pending.update_columns(merge_status: 'fetching', mode: Pipeline::MERGE_MODE_PROMOTE)
+        finished_build(minutes: 50)
+        running = PredictiveBuild.create!(pipeline: @pipeline, branch: 'PREDICTIVE-BRANCH-RUNNING', created_at: 10.minutes.ago)
+        running.tasks_running
+
+        msg = @pipeline.queue_message(@pending.reload)
+
+        # The promoted pull request runs in the next CI, when the 40 minutes of the running CI end.
+        assert_includes msg, "number 1 in the merge queue"
+        assert_includes msg, "Expected CI start: about 12:40 UTC"
+        assert_includes msg, "Expected merge: about 13:30 UTC (a CI takes about 50 minutes)"
+      end
+    end
+
+    test "#queue_message puts a train pull request that is still in fetching after the queued ones" do
+      MergeRequest.where(stack: @stack).where.not(id: [@pending.id, @unknown.id]).update_all(merge_status: 'canceled')
+      queue_in_order(@unknown)
+      @pending.update_columns(merge_status: 'fetching', mode: Pipeline::MERGE_MODE_TRAIN)
+
+      assert_includes @pipeline.queue_message(@pending.reload), "number 2 in the merge queue"
+    end
+
+    test "#queue_message says the CI starts now for a pull request in fetching that nothing waits before" do
+      MergeRequest.where(stack: @stack).where.not(id: @pending.id).update_all(merge_status: 'canceled')
+      @pending.update_columns(merge_status: 'fetching', mode: Pipeline::MERGE_MODE_PROMOTE)
+
+      assert_equal "Shipit starts the CI for this pull request within a minute.", @pipeline.queue_message(@pending.reload)
+    end
+
     private
 
     # The only pending pull request of the stack, in train mode.
@@ -686,9 +730,11 @@ module Shipit
       merge_request.update_columns(merge_status: 'pending', mode: Pipeline::MERGE_MODE_TRAIN)
     end
 
-    def ticket_config(checks)
+    def ticket_config(checks, train: nil)
       ticket = checks.map { |check| [check, "start #{check}"] }.to_h
-      @stack.update!(cached_deploy_spec: DeploySpec.new('ci' => { 'ticket' => ticket }))
+      config = { 'ci' => { 'ticket' => ticket } }
+      config['merge'] = { 'train' => train } unless train.nil?
+      @stack.update!(cached_deploy_spec: DeploySpec.new(config))
       [@pending, @unknown].each { |merge_request| merge_request.stack.reload }
     end
 

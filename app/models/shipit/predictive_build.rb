@@ -13,6 +13,7 @@ module Shipit
 
     WAITING_STATUSES = %w(pending).freeze
     WIP_STATUSES = %w(pending branched tasks_running tasks_completed waiting_for_merging).freeze
+    FAILED_TASK_LOG_LINES = 30
 
     state_machine :status, initial: :pending do
       state :pending
@@ -304,6 +305,7 @@ module Shipit
     end
 
     def pipeline_task_failed(task = nil)
+      log_failure_without_job_status(task)
       ci_pipeline_failed
       RedTrain.new(self).resolve(task) if red_train?
       build_failed
@@ -312,6 +314,15 @@ module Shipit
     def build_failed
       aborting_tasks(true, PredictiveBranch::PIPELINE_TASKS_FAILED)
       failed
+    end
+
+    # The CI comment can then name no job, so the log keeps the output that shows why.
+    def log_failure_without_job_status(task)
+      return unless task && stopped_without_code_failure?
+
+      tail = task.chunk_output.to_s.lines.last(FAILED_TASK_LOG_LINES).join
+      Rails.logger.warn("Predictive build #{id}: #{task.predictive_task_type} task #{task.id} ended " \
+                        "#{task.status} with no failed job status. Last output lines:\n#{tail}")
     end
 
     def cleanup_abort_tasks

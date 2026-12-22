@@ -999,6 +999,24 @@ module Shipit
       refute_nil CommitDeployment.find_by(sha: deploy.until_commit.sha)
     end
 
+    test "#set_metrics records a deploy of a stack that is in no pipeline" do
+      deploy = shipit_deploys(:shipit)
+      assert_nil deploy.stack.pipeline
+      task_labels = { pipeline: '', stack: 'shopify/shipit-engine', type: deploy.type, status: 'success', executor: 'Shipit' }
+
+      metrics = mock
+      metrics.expects(:increment_counter).with(:shipit_task_count, task_labels).once
+      metrics.expects(:increment_counter).with(:shipit_task_duration_seconds_sum, task_labels, kind_of(Integer)).once
+      metrics.expects(:set_gauge).with(:cd_sequential_failures, { pipeline: '', stack: 'shopify/shipit-engine' }, 0).once
+
+      Object.const_set(:ApplicationMetrics, metrics)
+      begin
+        deploy.set_metrics
+      ensure
+        Object.send(:remove_const, :ApplicationMetrics)
+      end
+    end
+
     private
 
     def expect_event(deploy)

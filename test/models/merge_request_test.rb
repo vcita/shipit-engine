@@ -381,6 +381,23 @@ module Shipit
       refute_predicate @pr, :stale?
     end
 
+    test "#set_metrics records a merge request of a stack that is in no pipeline" do
+      merge_request = shipit_merge_requests(:shipit_pending)
+      assert_nil merge_request.stack.pipeline
+
+      metrics = mock
+      metrics.expects(:increment_counter).with(:merge_requests_count, has_entries(pipeline: '')).once
+      metrics.expects(:increment_counter).with(:merge_requests_duration_seconds_sum, has_entries(pipeline: ''), kind_of(Integer)).once
+      metrics.expects(:set_gauge).with(:merge_requests_gauge, has_entries(pipeline: ''), kind_of(Integer)).once
+
+      Object.const_set(:ApplicationMetrics, metrics)
+      begin
+        merge_request.set_metrics
+      ensure
+        Object.send(:remove_const, :ApplicationMetrics)
+      end
+    end
+
     private
 
     def put_in_build(status:)

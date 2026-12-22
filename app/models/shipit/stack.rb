@@ -91,6 +91,7 @@ module Shipit
     end
 
     before_validation :update_defaults
+    before_create :assign_dedicated_pipeline, if: -> { pipeline_id.nil? && Shipit.dedicated_pipeline_per_stack? }
     before_destroy :clear_local_files
     before_save :set_locked_since
     after_commit :emit_lock_hooks
@@ -631,6 +632,15 @@ module Shipit
     def update_defaults
       self.environment = 'production' if environment.blank?
       self.branch = 'master' if branch.blank?
+    end
+
+    # Without a pipeline a stack has no merge queue: no predictive build and no /shipit modes.
+    # A dedicated pipeline gives the service its own queue, so it does not wait for or block
+    # other services. Named after the repository, the same as the manual SQL it replaces.
+    def assign_dedicated_pipeline
+      self.pipeline = Pipeline.find_or_create_by!(name: repository.name) do |new_pipeline|
+        new_pipeline.environment = Rails.env
+      end
     end
 
     def set_locked_since

@@ -88,5 +88,28 @@ module Shipit
       task_with_zero_retries = shipit_tasks(:shipit_restart)
       refute_predicate task_with_zero_retries, :retries_configured?
     end
+
+    test "#set_metrics counts a predictive build task under the pipeline of the build" do
+      pipeline = Pipeline.create!(name: 'shipit-test', environment: 'production')
+      stack = shipit_stacks(:shipit)
+      stack.update!(pipeline: pipeline)
+      build = PredictiveBuild.create!(pipeline: pipeline, branch: 'PREDICTIVE-BRANCH-1')
+      task = build.predictive_build_tasks.create!(
+        stack: stack, predictive_task_type: 'run', allow_concurrency: true, status: 'success'
+      )
+      labels = { pipeline: pipeline.id.to_s, stack: 'shipit-test', type: task.type, status: 'success', executor: 'Shipit' }
+
+      metrics = mock
+      metrics.expects(:increment_counter).with(:shipit_task_count, labels).once
+      metrics.expects(:increment_counter).with(:shipit_task_duration_seconds_sum, labels, kind_of(Integer)).once
+
+      # ApplicationMetrics is defined by the host app, not by the engine.
+      Object.const_set(:ApplicationMetrics, metrics)
+      begin
+        task.set_metrics
+      ensure
+        Object.send(:remove_const, :ApplicationMetrics)
+      end
+    end
   end
 end
