@@ -8,81 +8,111 @@ module Shipit
       @pipeline = Pipeline.create!(name: 'shipit-test', environment: 'integration')
       @culprit = shipit_merge_requests(:shipit_pending)
       @other = shipit_merge_requests(:shipit_pending_unmergeable)
-      @train = build('failed', [@culprit, @other], mode: Pipeline::MERGE_MODE_TRAIN,
-                     train_decision: RedTrain::DECISION_CULPRIT_REJECTED, culprit_merge_request: @culprit,
-                     culprit_finder_answer: { culprit_pr: @culprit.number, confidence: 0.9 }.to_json)
     end
 
-    test "a culprit that fails again alone confirms the finder" do
+    test "the other pull requests pass without the named one: the finder is right" do
+      train(culprit_pr: @culprit.number)
+      build('completed', [@other])
+
+      assert_verdict CulpritFinderReport::CONFIRMED
+    end
+
+    test "the named pull request passes with the same commit: the finder is wrong" do
+      train(culprit_pr: @culprit.number)
+      build('completed', [@other])
       build('failed', [@culprit])
-
-      assert_equal [CulpritFinderReport::CONFIRMED], report.rows.map(&:verdict)
-      assert_equal 1.0, report.summary[:accuracy]
-    end
-
-    test "a culprit that passes in its next CI shows a wrong answer" do
       build('completed', [@culprit])
 
-      row = report.rows.first
-      assert_equal CulpritFinderReport::WRONG, row.verdict
-      assert_equal 0.9, row.confidence
-      assert_equal 0.0, report.summary[:accuracy]
+      assert_verdict CulpritFinderReport::WRONG
     end
 
-    test "a culprit that fails again in a train, or has no later CI, is unknown" do
-      assert_equal [CulpritFinderReport::UNKNOWN], report.rows.map(&:verdict)
+    test "the named pull request passes with a new commit: that CI says nothing" do
+      train(culprit_pr: @culprit.number)
+      build('completed', [@culprit], head: shipit_commits(:first))
 
-      build('failed', [@culprit, @other])
-
-      assert_equal [CulpritFinderReport::UNKNOWN], report.rows.map(&:verdict)
-      assert_nil report.summary[:accuracy]
+      assert_verdict CulpritFinderReport::UNKNOWN
     end
 
-    test "a canceled CI of the culprit does not count" do
-      build('canceled', [@culprit])
+    test "only the named pull request fails alone: the finder is right" do
+      train(culprit_pr: @culprit.number)
       build('failed', [@culprit])
 
-      assert_equal [CulpritFinderReport::CONFIRMED], report.rows.map(&:verdict)
+      assert_verdict CulpritFinderReport::CONFIRMED
     end
 
-    test "the summary counts every red train by its decision" do
-      build('failed', [@other], mode: Pipeline::MERGE_MODE_TRAIN, train_decision: RedTrain::DECISION_LOW_CONFIDENCE)
-
-      summary = report.summary
-      assert_equal 2, summary[:red_trains]
-      assert_equal({ 'culprit_rejected' => 1, 'low_confidence' => 1 }, summary[:decisions])
-    end
-
-    test "the report keeps to one environment and to the days asked" do
-      assert_empty CulpritFinderReport.new(environment: 'production').rows
-      assert_empty CulpritFinderReport.new(since: 1.minute.from_now).rows
-      assert_match(/CI #{@train.id}: .*##{@culprit.number}, confidence 0.9, removed, no CI after it => unknown/, report.to_s)
-    end
-
-    test "an answer that Shipit only stored gets a verdict too" do
-      recorded = recorded_train(culprit_pr: @other.number, confidence: 0.9)
+    test "every pull request fails alone, as in an outage: unknown" do
+      train(culprit_pr: @culprit.number)
+      build('failed', [@culprit])
       build('failed', [@other])
 
-      row = report.rows.last
-      assert_equal [recorded, @other, false], [row.build, row.culprit, row.removed]
-      assert_equal CulpritFinderReport::CONFIRMED, row.verdict
-      assert_equal({ named: 2, removed: 1 }, report.summary.slice(:named, :removed))
-      assert_match(/CI #{recorded.id}: .*##{@other.number}, confidence 0.9, recorded only, CI \d+ failed => confirmed/, report.to_s)
+      assert_verdict CulpritFinderReport::UNKNOWN
     end
 
-    test "a stored answer that names no pull request of its train has no row" do
-      recorded_train(culprit_pr: nil, confidence: 0.9)
-      recorded_train(culprit_pr: 999_999, confidence: 0.9)
-      recorded_train(culprit_pr: @other.number, culprit_repo: 'another-repo', confidence: 0.9)
+    test "a failed train, a canceled CI or no later CI: unknown" do
+      train(culprit_pr: @culprit.number)
+      assert_verdict CulpritFinderReport::UNKNOWN
 
-      assert_equal [@train], report.rows.map(&:build)
+      build('failed', [@culprit, @other])
+      build('canceled', [@culprit])
+      assert_verdict CulpritFinderReport::UNKNOWN
     end
 
-    test "min_confidence leaves out the answers below it" do
-      recorded_train(culprit_pr: @other.number, confidence: 0.4)
+    test "a pull request that is connected to the named one does not have to pass" do
+      third = shipit_merge_requests(:cyclimse_pending_merged)
+      @other.update!(with_parent_merge_request: @culprit)
+      train({ culprit_pr: @culprit.number }, merge_requests: [@culprit, @other, third])
+      build('completed', [third])
 
-      assert_equal 2, report.rows.size
-      assert_equal [@train], CulpritFinderReport.new(environment: 'integration', min_confidence: 0.7).rows.map(&:build)
+      assert_verdict CulpritFinderReport::CONFIRMED
+    end
+
+    test "no culprit, and the same commits pass: the finder is right" do
+      train({ culprit_pr: nil }, decision: RedTrain::DECISION_NO_CULPRIT)
+      build('completed', [@culprit, @other])
+
+      assert_nil report.rows.first.culprit
+      assert_verdict CulpritFinderReport::CONFIRMED
+    end
+
+    test "no culprit, but one pull request fails alone and the other passes: the finder is wrong" do
+      train({ culprit_pr: nil }, decision: RedTrain::DECISION_NO_CULPRIT)
+      build('failed', [@culprit])
+      assert_verdict CulpritFinderReport::UNKNOWN
+
+      build('completed', [@other])
+      assert_verdict CulpritFinderReport::WRONG
+    end
+
+    test "the summary counts the answers that Shipit acted on apart from the hints" do
+      train(culprit_pr: @culprit.number)
+      train({ culprit_pr: @other.number }, decision: RedTrain::DECISION_LOW_CONFIDENCE)
+      train(nil, decision: RedTrain::DECISION_LOW_CONFIDENCE)
+      build('completed', [@other])
+
+      summary = report.summary
+      assert_equal 3, summary[:red_trains]
+      assert_equal({ 'culprit_rejected' => 1, 'low_confidence' => 2 }, summary[:decisions])
+      assert_equal({ answers: 1, confirmed: 1, wrong: 0, unknown: 0, accuracy: 1.0 }, summary[:acted])
+      assert_equal({ answers: 1, confirmed: 0, wrong: 1, unknown: 0, accuracy: 0.0 }, summary[:hint])
+      assert_equal 0.5, summary[:all][:accuracy]
+      assert_nil summary[:no_culprit][:accuracy]
+    end
+
+    test "an answer that names a pull request outside the train has no row" do
+      train({ culprit_pr: 999_999 }, decision: RedTrain::DECISION_LOW_CONFIDENCE)
+      train({ culprit_pr: @other.number, culprit_repo: 'another-repo' }, decision: RedTrain::DECISION_LOW_CONFIDENCE)
+
+      assert_empty report.rows
+    end
+
+    test "the report keeps to the environment, the days and the confidence asked" do
+      red = train(culprit_pr: @culprit.number)
+
+      assert_empty CulpritFinderReport.new(environment: 'production').rows
+      assert_empty CulpritFinderReport.new(since: 1.minute.from_now).rows
+      assert_empty CulpritFinderReport.new(min_confidence: 0.95).rows
+      assert_match(/^CI #{red.id}: .*##{@culprit.number}, confidence 0.9, acted => unknown$/, report.to_s)
+      assert_match(/^acted: answers 1, confirmed 0, wrong 0, unknown 1, accuracy -$/, report.to_s)
     end
 
     private
@@ -91,18 +121,26 @@ module Shipit
       CulpritFinderReport.new(environment: 'integration')
     end
 
-    def recorded_train(answer)
-      build('failed', [@culprit, @other], mode: Pipeline::MERGE_MODE_TRAIN,
-            train_decision: RedTrain::DECISION_LOW_CONFIDENCE, culprit_finder_answer: answer.to_json)
+    def assert_verdict(verdict)
+      assert_equal([verdict], report.rows.map(&:verdict))
     end
 
-    def build(status, merge_requests, attributes = {})
+    def train(answer, decision: RedTrain::DECISION_CULPRIT_REJECTED, merge_requests: [@culprit, @other])
+      build('failed', merge_requests, mode: Pipeline::MERGE_MODE_TRAIN, train_decision: decision,
+            culprit_merge_request: decision == RedTrain::DECISION_CULPRIT_REJECTED ? @culprit : nil,
+            culprit_finder_answer: answer && { confidence: 0.9, **answer }.to_json)
+    end
+
+    def build(status, merge_requests, head: nil, **attributes)
       build = PredictiveBuild.create!(pipeline: @pipeline, branch: 'PREDICTIVE-BRANCH-X', status: status, **attributes)
       branch = PredictiveBranch.create!(
         predictive_build: build, branch: build.branch, stack: @stack, stack_commit: shipit_commits(:fifth)
       )
       merge_requests.each do |merge_request|
-        PredictiveMergeRequest.create!(merge_request: merge_request, predictive_branch: branch, head: merge_request.head)
+        PredictiveMergeRequest.create!(
+          merge_request: merge_request, predictive_branch: branch,
+          head: head || merge_request.head || shipit_commits(:second),
+        )
       end
       build
     end
