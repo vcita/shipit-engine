@@ -20,6 +20,7 @@ module Shipit
       @second_pmr = PredictiveMergeRequest.create!(merge_request: @second, predictive_branch: @branch, head: @second.head)
 
       Stack.any_instance.stubs(:train?).returns(true)
+      DeploySpec.any_instance.stubs(:train_culprit_finder?).returns(true)
       MergeRequest.any_instance.stubs(:set_comment)
       PredictiveBuild.any_instance.stubs(:trigger_pipeline_tasks)
       PredictiveBranch.any_instance.stubs(:trigger_task)
@@ -105,16 +106,36 @@ module Shipit
       assert_nil @build.reload.culprit_merge_request
     end
 
-    test "in record-only mode an answer without a culprit goes into the comment" do
-      DeploySpec.any_instance.stubs(:train_culprit_confidence).returns(1.1)
+    test "with the finder off a confident answer is only a hint" do
+      DeploySpec.any_instance.stubs(:train_culprit_finder?).returns(false)
       MergeRequest.any_instance.expects(:set_comment).with(
-        regexp_matches(/found no pull request of the train .*\(confidence 0.9\).*from a confidence of 1.1.*> An outage/m),
+        regexp_matches(/suggests .*##{@first.number} as the cause \(confidence 0.95\). Shipit does not act on it, so this is a hint/),
+      ).twice
+
+      @build.update_status(failed_verify_task(culprit_pr: @first.number, confidence: 0.95))
+
+      assert_stopped(@first, @second)
+      assert_nil @build.reload.culprit_merge_request
+      assert_equal 0.95, JSON.parse(@build.culprit_finder_answer)['confidence']
+    end
+
+    test "with the finder off a confident answer without a culprit does not run the train again" do
+      DeploySpec.any_instance.stubs(:train_culprit_finder?).returns(false)
+      MergeRequest.any_instance.expects(:set_comment).with(
+        regexp_matches(/found no pull request of the train .*\(confidence 0.9\). Shipit does not act on it.*> An outage/m),
       ).twice
 
       @build.update_status(failed_verify_task(culprit_pr: nil, confidence: 0.9, reason: 'An outage'))
 
       assert_stopped(@first, @second)
-      assert_equal RedTrain::DECISION_LOW_CONFIDENCE, @build.reload.train_decision
+    end
+
+    test "Shipit acts on the finder only when every stack of the train turns it on" do
+      red_train = RedTrain.new(@build)
+      { [true, true] => true, [true, false] => false, [] => false }.each do |flags, expected|
+        red_train.stubs(:train_specs).returns(flags.map { |flag| stub(train_culprit_finder?: flag) })
+        assert_equal expected, red_train.send(:act_on_finder?)
+      end
     end
 
     test "an answer that names a pull request outside the train gives no hint" do

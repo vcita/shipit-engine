@@ -296,6 +296,11 @@ module Shipit
       config('merge', 'train', 'max_commits').to_i
     end
 
+    # Off by default: Shipit shows the culprit finder's answer as a hint and does not act on it.
+    def train_culprit_finder?
+      config('merge', 'train', 'culprit_finder') == true
+    end
+
     def train_culprit_confidence
       (config('merge', 'train', 'culprit_confidence') || TRAIN_DEFAULT_CULPRIT_CONFIDENCE).to_f
     end

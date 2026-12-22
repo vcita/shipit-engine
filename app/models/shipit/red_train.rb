@@ -113,6 +113,11 @@ module Shipit
       train_specs.map(&:train_culprit_confidence).max || DeploySpec::TRAIN_DEFAULT_CULPRIT_CONFIDENCE
     end
 
+    # A decision changes the queue of every repository in the train, so each of them must turn the finder on.
+    def act_on_finder?
+      train_specs.any? && train_specs.all?(&:train_culprit_finder?)
+    end
+
     # In an outage, or with a broken pull request, most single runs after a red train fail again
     # and hold the queue. The pull requests leave the queue unless every stack asks for single mode.
     def stop_on_red?
@@ -120,7 +125,7 @@ module Shipit
     end
 
     def confident?(answer)
-      answer.present? && Float(answer['confidence'], exception: false).to_f >= threshold
+      act_on_finder? && answer.present? && Float(answer['confidence'], exception: false).to_f >= threshold
     end
 
     # A number alone can match pull requests of two repositories, so no match and two matches
@@ -213,12 +218,12 @@ module Shipit
         "the next train. You do not need to comment `/shipit` again."
     end
 
-    # An answer below the threshold, for example in record-only mode, still helps the authors check the failure.
+    # An answer that Shipit does not act on still helps the authors check the failure.
     def hint(answer)
       return unless answer.present?
 
-      confidence = "(confidence #{answer['confidence']}). Shipit acts only from a confidence of " \
-                   "#{format('%g', threshold)}, so this is a hint."
+      limit = act_on_finder? ? "acts only from a confidence of #{format('%g', threshold)}" : "does not act on it"
+      confidence = "(confidence #{answer['confidence']}). Shipit #{limit}, so this is a hint."
       text = if answer['culprit_pr'].nil?
         "The culprit finder found no pull request of the train that caused the failure #{confidence}"
       elsif (suggested = named_merge_request(answer))
