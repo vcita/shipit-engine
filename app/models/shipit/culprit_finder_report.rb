@@ -45,7 +45,7 @@ module Shipit
     end
 
     def to_s
-      lines = ["Culprit finder, red trains since #{@since.to_date}#{" on #{@environment}" if @environment}"]
+      lines = ["Derail Detector, red trains since #{@since.to_date}#{" on #{@environment}" if @environment}"]
       summary.each do |key, value|
         value = value.map { |name, count| "#{name} #{count.nil? ? '-' : count}" }.join(', ') if value.is_a?(Hash)
         lines << "#{key}: #{value}"

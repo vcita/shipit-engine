@@ -198,25 +198,25 @@ module Shipit
     end
 
     def culprit_comment(answer)
-      lines = ["CI #{@build.id} failed. The culprit finder named this pull request as the cause " \
+      lines = ["CI #{@build.id} failed. The Derail Detector named this pull request as the cause " \
                "(confidence #{answer['confidence']})."]
       lines << "" << "> #{answer['reason'].to_s.tr("\n", ' ').truncate(1000)}" if answer['reason'].present?
       Array(answer['evidence']).first(10).each { |evidence| lines << "* #{evidence.to_s.truncate(300)}" }
       lines << "" << "Shipit removed this pull request from the merge queue. The other pull requests of the train " \
-                     "run again without it. If the finder is wrong, comment `/shipit` again."
+                     "run again without it. If the Derail Detector is wrong, comment `/shipit` again."
       lines.join("\n")
     end
 
     def linked_culprit_comment(named)
-      "CI #{@build.id} failed. The culprit finder named the connected pull request #{link(named)} as the cause, " \
+      "CI #{@build.id} failed. The Derail Detector named the connected pull request #{link(named)} as the cause, " \
         "so Shipit removed this pull request from the merge queue too."
     end
 
     def next_train_comment(culprit)
       cause = if culprit
-        "The culprit finder named #{link(culprit)} as the cause, and Shipit removed it from the train."
+        "The Derail Detector named #{link(culprit)} as the cause, and Shipit removed it from the train."
       else
-        "The culprit finder found no pull request of the train that caused the failure."
+        "The Derail Detector found no pull request of the train that caused the failure."
       end
       "CI #{@build.id} failed. #{cause} This pull request stays at the head of the merge queue and runs in " \
         "the next train. You do not need to comment `/shipit` again."
@@ -229,9 +229,9 @@ module Shipit
       limit = act_on_finder? ? "acts only from a confidence of #{format('%g', threshold)}" : "does not act on it"
       confidence = "(confidence #{answer['confidence']}). Shipit #{limit}, so this is a hint."
       text = if answer['culprit_pr'].nil?
-        "The culprit finder found no pull request of the train that caused the failure #{confidence}"
+        "The Derail Detector found no pull request of the train that caused the failure #{confidence}"
       elsif (suggested = named_merge_request(answer))
-        "The culprit finder suggests #{link(suggested)} as the cause #{confidence}"
+        "The Derail Detector suggests #{link(suggested)} as the cause #{confidence}"
       end
       return unless text
 
